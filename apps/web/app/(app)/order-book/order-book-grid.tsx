@@ -7,6 +7,8 @@ import { OutputGrid } from '@/components/output-grid';
 import { ExportMenu } from '@/components/export-menu';
 import { type GridRow } from '@/lib/grid-csv';
 import type { LegendItem } from '@/lib/grid-export';
+import { CustomerSelect, HideZeroToggle } from '@/components/grid-filters';
+import { customerOptions, filterByCustomer, isZeroRow, sortGridRows, type GridSort } from '@/lib/grid-sort';
 
 /**
  * The order book's three states, as a row filter.
@@ -60,12 +62,20 @@ export function OrderBookGrid({
     []
   );
 
-  // Program choice applies first, so the tab counts always describe what clicking
-  // that tab would actually show.
-  const chosen = useMemo(
-    () => (picked.size === 0 ? rows : rows.filter((r) => picked.has(r.key))),
-    [rows, picked]
-  );
+  const [customer, setCustomer] = useState('');
+  const [hideZero, setHideZero] = useState(false);
+  // No sort keeps the page's own order: active first, then pipeline.
+  const [sort, setSort] = useState<GridSort>(null);
+  const customers = useMemo(() => customerOptions(rows), [rows]);
+
+  // Program choice, customer and hide-zero apply first, so the tab counts always
+  // describe what clicking that tab would actually show.
+  const chosen = useMemo(() => {
+    let out = picked.size === 0 ? rows : rows.filter((r) => picked.has(r.key));
+    out = filterByCustomer(out, customer);
+    if (hideZero) out = out.filter((r) => !isZeroRow(r, range.from, range.to));
+    return out;
+  }, [rows, picked, customer, hideZero, range]);
 
   const matches = useCallback(
     (r: GridRow, t: Tab) => {
@@ -84,7 +94,10 @@ export function OrderBookGrid({
     return c;
   }, [chosen, matches]);
 
-  const visible = useMemo(() => chosen.filter((r) => matches(r, tab)), [chosen, tab, matches]);
+  const visible = useMemo(() => {
+    const months = Array.from({ length: range.to - range.from + 1 }, (_, i) => range.from + i);
+    return sortGridRows(chosen.filter((r) => matches(r, tab)), sort, months, 'sum');
+  }, [chosen, tab, matches, sort, range]);
 
   return (
     <div className="space-y-3">
@@ -106,13 +119,17 @@ export function OrderBookGrid({
             ))}
           </div>
           <ProgramPicker rows={rows} picked={picked} onChange={setPicked} />
+          <span className={cn(picked.size > 0 && 'ml-6')}>
+            <CustomerSelect customers={customers} value={customer} onChange={setCustomer} />
+          </span>
+          <HideZeroToggle value={hideZero} onChange={setHideZero} />
         </div>
         <ExportMenu
           disabled={visible.length === 0}
           build={() => ({
             filename: `order-book${tab === 'all' ? '' : `-${tab}`}`,
             title: tab === 'all' ? 'Order book' : `Order book — ${TABS.find((t) => t.key === tab)?.label}`,
-            subtitle: 'kg FP',
+            subtitle: ['kg FP', customer, hideZero ? 'zero rows hidden' : ''].filter(Boolean).join(' · '),
             firstCol: 'Program',
             planStartDate,
             horizon,
@@ -132,8 +149,8 @@ export function OrderBookGrid({
 
       {visible.length === 0 ? (
         <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-          {picked.size > 0 && counts.all === 0
-            ? 'None of the selected programs are in this plan view.'
+          {counts.all === 0
+            ? 'No programs match these filters.'
             : `No programs are ${TABS.find((t) => t.key === tab)?.label.toLowerCase()} in these months.`}
         </p>
       ) : (
@@ -148,6 +165,8 @@ export function OrderBookGrid({
           cellBg={cellBg}
           cellTitle={cellTitle}
           onRangeChange={onRangeChange}
+          sort={sort}
+          onSortChange={setSort}
         />
       )}
     </div>
