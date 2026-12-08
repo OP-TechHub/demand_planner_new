@@ -49,7 +49,9 @@ export function RevenueCostView({
         with. On <b>Cost</b> the dropdown gains an <b>Other products</b> component so the parts still sum to the total.
         Together these make the <b>TOTAL</b> row on each tab the plan&apos;s whole figure — programs, secondary products and
         other products — and match the Total rows on the Annual Summary. The program rows above are untouched, so the
-        parity figures are still there to read.
+        parity figures are still there to read. Click a column header to sort the programs by it (again to reverse, a
+        third time to restore the usual order); the Secondary and other product rows always stay at the bottom, and
+        picking a customer leaves them out.
       </p>
       <p className="text-xs text-muted-foreground">
         <b>Unit revenue</b>, <b>Unit cost</b> and <b>Unit margin</b> are the same three figures divided by the kilos of
@@ -69,7 +71,7 @@ export function RevenueCostView({
         </p>
       )}
       {notComputed ? <NotComputed /> : (
-        <MetricGrid planStartDate={planStartDate} horizon={horizon} metrics={metrics} filenameBase="revenue-cost" statusFilter rowFilter />
+        <MetricGrid planStartDate={planStartDate} horizon={horizon} metrics={metrics} filenameBase="revenue-cost" statusFilter rowFilter sortable customerFilter zeroFilter />
       )}
     </div>
   );

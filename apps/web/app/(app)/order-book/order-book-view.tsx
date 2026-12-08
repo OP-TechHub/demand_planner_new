@@ -81,7 +81,9 @@ export function OrderBookView({
         left by what it does <i>in those months</i>: <b>PO received</b> is any program holding a PO in that window,
         <b> Active, no PO</b> is an active program with none, and <b>Pipeline</b> is the inquiry rows. Narrowing the
         months re-answers the question, so a program whose only PO lands outside the window moves between the first two,
-        and the counts on the tabs move with it. Active and pipeline programs are kept apart, active first. For an <b>active</b> program the figure is its demand
+        and the counts on the tabs move with it. The customer dropdown and <b>Hide zero rows</b> narrow it further. Active
+        and pipeline programs are kept apart, active first, unless you click a column header to sort by it (click again
+        to reverse, a third time to go back to this order). For an <b>active</b> program the figure is its demand
         plan quantity — <span className="rounded px-1" style={{ background: BLUE, color: '#1e293b' }}>blue</span> once a
         PO has been received for that month (the PO Update tab has already set demand to the PO sum), and{' '}
         <span className="rounded px-1" style={{ background: PINK, color: '#1e293b' }}>pink</span> while it is still

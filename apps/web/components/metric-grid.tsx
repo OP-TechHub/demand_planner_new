@@ -7,6 +7,8 @@ import { type Aggregate, type GridRow } from '@/lib/grid-csv';
 import { rowLabel } from '@/lib/grid-export';
 import { ExportMenu } from '@/components/export-menu';
 import { OutputGrid, type FmtKey } from './output-grid';
+import { CustomerSelect, HideZeroToggle } from './grid-filters';
+import { customerOptions, filterByCustomer, isZeroRow, sortGridRows, type GridSort } from '@/lib/grid-sort';
 
 export type { FmtKey };
 
@@ -55,6 +57,9 @@ export function MetricGrid({
   rowFilter = false,
   extraCols,
   onRangeChange,
+  sortable = false,
+  customerFilter = false,
+  zeroFilter = false,
 }: {
   planStartDate: string;
   horizon: number;
@@ -69,6 +74,12 @@ export function MetricGrid({
   extraCols?: { label: string; align?: 'left' | 'right'; width?: string; unit?: string }[];
   /** Reports the grid's visible month range, for page-level totals. */
   onRangeChange?: (fromMonth: number, toMonth: number) => void;
+  /** When true, the column headers sort the rows (click to cycle high→low, low→high, off). */
+  sortable?: boolean;
+  /** When true, show a customer dropdown (a program row's label is its customer). */
+  customerFilter?: boolean;
+  /** When true, show a "Hide zero rows" box over the months on screen. */
+  zeroFilter?: boolean;
 }) {
   const [sel, setSel] = useState(metrics[0]?.key);
   const [status, setStatus] = useState<StatusFilter>('combined');
@@ -77,20 +88,30 @@ export function MetricGrid({
   const [picks, setPicks] = useState<string[]>([]);
   // Mirrors the grid's month selectors, so Export CSV carries the months on screen.
   const [range, setRange] = useState({ from: 1, to: horizon });
+  const [customer, setCustomer] = useState('');
+  const [hideZero, setHideZero] = useState(false);
+  // Kept across metric tabs, so "biggest first" carries from Revenue to Cost.
+  const [sort, setSort] = useState<GridSort>(null);
   const m = metrics.find((x) => x.key === sel) ?? metrics[0];
   if (!m) return null;
 
   const parts = m.breakdown ?? [];
   const activePart = parts.find((p) => p.key === part);
   const baseRows = activePart?.rows ?? m.rows;
-  const statusRows = statusFilter && status !== 'combined' ? baseRows.filter((r) => r.group === status) : baseRows;
+  const byStatus = statusFilter && status !== 'combined' ? baseRows.filter((r) => r.group === status) : baseRows;
+  // Customer options come from the status view, so they only offer what could show.
+  const customers = customerFilter ? customerOptions(byStatus) : [];
+  const byCustomer = customerFilter ? filterByCustomer(byStatus, customer) : byStatus;
+  const statusRows = zeroFilter && hideZero ? byCustomer.filter((r) => !isZeroRow(r, range.from, range.to)) : byCustomer;
 
   // Picks the status filter has since excluded are ignored rather than silently
   // emptying the grid. Picked rows keep the grid's own order, not click order,
   // so the TOTAL beneath them reads as a sub-total of the sheet above.
   const pickSet = new Set(picks);
   const pickedRows = rowFilter && picks.length > 0 ? statusRows.filter((r) => pickSet.has(r.key)) : [];
-  const rows = pickedRows.length > 0 ? pickedRows : statusRows;
+  const filtered = pickedRows.length > 0 ? pickedRows : statusRows;
+  const visibleMonths = Array.from({ length: range.to - range.from + 1 }, (_, i) => range.from + i);
+  const rows = sortable ? sortGridRows(filtered, sort, visibleMonths, m.aggregate ?? 'sum') : filtered;
 
   return (
     <div className="space-y-3">
@@ -145,6 +166,8 @@ export function MetricGrid({
               label={firstColLabel.toLowerCase()}
             />
           )}
+          {customerFilter && <CustomerSelect customers={customers} value={customer} onChange={setCustomer} />}
+          {zeroFilter && <HideZeroToggle value={hideZero} onChange={setHideZero} />}
         </div>
         <ExportMenu
           disabled={rows.length === 0}
@@ -154,6 +177,8 @@ export function MetricGrid({
             subtitle: [
               m.unit ?? '',
               statusFilter && status !== 'combined' ? `${status[0]!.toUpperCase()}${status.slice(1)} only` : '',
+              customerFilter && customer ? customer : '',
+              zeroFilter && hideZero ? 'zero rows hidden' : '',
               pickedRows.length > 0 ? pickedRows.map(rowLabel).join(', ') : '',
             ].filter(Boolean).join(' · ') || undefined,
             firstCol: firstColLabel,
@@ -174,7 +199,7 @@ export function MetricGrid({
           No {firstColLabel.toLowerCase()}s in this view.
         </p>
       ) : (
-        <OutputGrid planStartDate={planStartDate} horizon={horizon} rows={rows} format={m.format} aggregate={m.aggregate} firstColLabel={firstColLabel} unit={m.unit} extraCols={extraCols} onRangeChange={(from, to) => {
+        <OutputGrid planStartDate={planStartDate} horizon={horizon} rows={rows} format={m.format} aggregate={m.aggregate} firstColLabel={firstColLabel} unit={m.unit} extraCols={extraCols} sort={sort} onSortChange={sortable ? setSort : undefined} onRangeChange={(from, to) => {
           setRange((prev) => (prev.from === from && prev.to === to ? prev : { from, to }));
           onRangeChange?.(from, to);
         }} />

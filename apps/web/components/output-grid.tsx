@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { BarChart3 } from 'lucide-react';
+import { ArrowDown, ArrowUp, BarChart3 } from 'lucide-react';
 import { monthLabel } from '@oceanpick/shared';
 import { cn } from '@/lib/utils';
 import { kg, usd, usd0, usd2, num0, pct } from '@/lib/format';
@@ -12,6 +12,7 @@ import { useMonthRange } from '@/components/month-range';
 import { weightedTotal, type Aggregate, type GridRow } from '@/lib/grid-csv';
 import type { CellStyle, LegendItem } from '@/lib/grid-export';
 import { ExportMenu } from '@/components/export-menu';
+import { nextSort, type GridSort, type GridSortCol } from '@/lib/grid-sort';
 
 export type { GridRow, Aggregate };
 
@@ -82,6 +83,8 @@ export function OutputGrid({
   cellTitle,
   cellBg,
   exportAs,
+  sort = null,
+  onSortChange,
 }: {
   planStartDate: string;
   horizon: number;
@@ -128,6 +131,14 @@ export function OutputGrid({
    * `legend` defaults to the colour scale's own when `colorFor` is set.
    */
   exportAs?: { filename: string; title: string; subtitle?: string; legend?: LegendItem[] };
+  /**
+   * Column sorting. When `onSortChange` is given, the name, month and total
+   * headers become click-to-sort buttons. The grid only draws the headers;
+   * the parent sorts `rows` (lib/grid-sort), so its Export menu gets the same
+   * order as the screen.
+   */
+  sort?: GridSort;
+  onSortChange?: (sort: GridSort) => void;
 }) {
   // A page-level MonthRangeProvider, where there is one, filters every grid on
   // the page at once; this grid's own selector then has nothing left to do and
@@ -203,6 +214,31 @@ export function OutputGrid({
   const stickyCol =
     'sticky left-0 z-10 transition-shadow group-data-[scrolled=true]/scrollx:shadow-[6px_0_8px_-6px_rgba(0,0,0,0.18)]';
 
+  // Click-to-sort headers, only when the parent sorts (onSortChange given).
+  const sortable = !!onSortChange;
+  const ariaSort = (col: GridSortCol) =>
+    !sortable ? undefined : sort?.col === col ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none';
+  const sortBtn = (col: GridSortCol, children: React.ReactNode, align: 'left' | 'right' = 'right') => {
+    if (!sortable) return children;
+    const on = sort?.col === col;
+    const Icon = sort?.dir === 'asc' ? ArrowUp : ArrowDown;
+    return (
+      <button
+        type="button"
+        onClick={() => onSortChange(nextSort(sort, col))}
+        title="Sort by this column (click again to reverse, a third time to clear)"
+        className={cn(
+          'inline-flex items-center gap-1 hover:text-foreground',
+          align === 'right' && 'flex-row-reverse',
+          on && 'text-foreground'
+        )}
+      >
+        <span>{children}</span>
+        {on && <Icon className="h-3 w-3 shrink-0" />}
+      </button>
+    );
+  };
+
   return (
     <div className="space-y-2">
       {(!shared || exportAs) && (
@@ -270,8 +306,8 @@ export function OutputGrid({
           */}
           <thead className="bg-muted text-muted-foreground">
             <tr>
-              <th style={nameCol.style} className={cn(stickyCol, 'sticky top-0 z-30 border-b border-border bg-muted px-3 py-2 text-left font-semibold')}>
-                {firstColLabel}
+              <th style={nameCol.style} aria-sort={ariaSort('label')} className={cn(stickyCol, 'sticky top-0 z-30 border-b border-border bg-muted px-3 py-2 text-left font-semibold')}>
+                {sortBtn('label', firstColLabel, 'left')}
                 {unit && <span className="ml-2 rounded border border-border bg-card px-1.5 py-px text-[10px] font-normal text-muted-foreground">{unit}</span>}
                 {nameCol.handle}
               </th>
@@ -288,12 +324,14 @@ export function OutputGrid({
                 </th>
               ))}
               {visibleMonths.map((mo) => (
-                <th key={mo} className={cn('sticky top-0 z-20 min-w-[4.5rem] border-b border-border bg-muted px-2 py-2 text-right font-medium', yearStart(mo) && 'border-l border-border')}>{monthLabel(planStartDate, mo)}</th>
+                <th key={mo} aria-sort={ariaSort(mo)} className={cn('sticky top-0 z-20 min-w-[4.5rem] border-b border-border bg-muted px-2 py-2 text-right font-medium', yearStart(mo) && 'border-l border-border')}>{sortBtn(mo, monthLabel(planStartDate, mo))}</th>
               ))}
               {!hideTotals && (
-                <th className="sticky top-0 z-20 min-w-[6rem] border-b border-l border-border bg-muted px-3 py-2 text-right font-semibold">
-                  {fullRange ? (ratio ? 'Weighted avg' : rightLabel) : ratio ? 'Range avg' : 'Range total'}
-                  {unit && <span className="ml-1 font-normal text-muted-foreground/80">({unit})</span>}
+                <th aria-sort={ariaSort('total')} className="sticky top-0 z-20 min-w-[6rem] border-b border-l border-border bg-muted px-3 py-2 text-right font-semibold">
+                  {sortBtn('total', <>
+                    {fullRange ? (ratio ? 'Weighted avg' : rightLabel) : ratio ? 'Range avg' : 'Range total'}
+                    {unit && <span className="ml-1 font-normal text-muted-foreground/80">({unit})</span>}
+                  </>)}
                 </th>
               )}
             </tr>

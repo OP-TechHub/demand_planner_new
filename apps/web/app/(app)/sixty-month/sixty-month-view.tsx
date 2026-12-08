@@ -31,7 +31,7 @@ export function SixtyMonthView({
       <h1 className="text-2xl font-semibold tracking-tight">60-Month Summary</h1>
       {staleNotice}
       {notComputed ? <NotComputed /> : (
-        <MetricGrid planStartDate={planStartDate} horizon={horizon} metrics={metrics} filenameBase="60-month" />
+        <MetricGrid planStartDate={planStartDate} horizon={horizon} metrics={metrics} filenameBase="60-month" statusFilter rowFilter sortable customerFilter zeroFilter />
       )}
     </div>
   );
