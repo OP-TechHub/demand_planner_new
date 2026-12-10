@@ -7,7 +7,7 @@ import { OutputGrid } from '@/components/output-grid';
 import { ExportMenu } from '@/components/export-menu';
 import { type GridRow } from '@/lib/grid-csv';
 import type { LegendItem } from '@/lib/grid-export';
-import { CustomerSelect, HideZeroToggle } from '@/components/grid-filters';
+import { CustomerSelect, HideZeroToggle, customerSubtitle } from '@/components/grid-filters';
 import { customerOptions, filterByCustomer, isZeroRow, sortGridRows, type GridSort } from '@/lib/grid-sort';
 
 /**
@@ -62,7 +62,7 @@ export function OrderBookGrid({
     []
   );
 
-  const [customer, setCustomer] = useState('');
+  const [customer, setCustomer] = useState<string[]>([]);
   const [hideZero, setHideZero] = useState(false);
   // No sort keeps the page's own order: active first, then pipeline.
   const [sort, setSort] = useState<GridSort>(null);
@@ -129,7 +129,7 @@ export function OrderBookGrid({
           build={() => ({
             filename: `order-book${tab === 'all' ? '' : `-${tab}`}`,
             title: tab === 'all' ? 'Order book' : `Order book — ${TABS.find((t) => t.key === tab)?.label}`,
-            subtitle: ['kg FP', customer, hideZero ? 'zero rows hidden' : ''].filter(Boolean).join(' · '),
+            subtitle: ['kg FP', customerSubtitle(customer), hideZero ? 'zero rows hidden' : ''].filter(Boolean).join(' · '),
             firstCol: 'Program',
             planStartDate,
             horizon,
