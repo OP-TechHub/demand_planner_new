@@ -93,7 +93,9 @@ export function customerOptions(rows: GridRow[]): string[] {
   return [...set].sort(collator.compare);
 }
 
-/** Program rows for one customer; '' means every row. Pinned rows belong to no customer. */
-export function filterByCustomer(rows: GridRow[], customer: string): GridRow[] {
-  return customer ? rows.filter((r) => !isPinnedRow(r) && r.label === customer) : rows;
+/** Program rows for the given customers; an empty list means every row. Pinned rows belong to no customer. */
+export function filterByCustomer(rows: GridRow[], customers: string[]): GridRow[] {
+  if (customers.length === 0) return rows;
+  const set = new Set(customers);
+  return rows.filter((r) => !isPinnedRow(r) && set.has(r.label));
 }

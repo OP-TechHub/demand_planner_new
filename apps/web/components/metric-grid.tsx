@@ -7,7 +7,7 @@ import { type Aggregate, type GridRow } from '@/lib/grid-csv';
 import { rowLabel } from '@/lib/grid-export';
 import { ExportMenu } from '@/components/export-menu';
 import { OutputGrid, type FmtKey } from './output-grid';
-import { CustomerSelect, HideZeroToggle } from './grid-filters';
+import { CustomerSelect, HideZeroToggle, customerSubtitle } from './grid-filters';
 import { customerOptions, filterByCustomer, isZeroRow, sortGridRows, type GridSort } from '@/lib/grid-sort';
 
 export type { FmtKey };
@@ -76,7 +76,7 @@ export function MetricGrid({
   onRangeChange?: (fromMonth: number, toMonth: number) => void;
   /** When true, the column headers sort the rows (click to cycle high→low, low→high, off). */
   sortable?: boolean;
-  /** When true, show a customer dropdown (a program row's label is its customer). */
+  /** When true, show a multi-select customer picker (a program row's label is its customer). */
   customerFilter?: boolean;
   /** When true, show a "Hide zero rows" box over the months on screen. */
   zeroFilter?: boolean;
@@ -88,7 +88,7 @@ export function MetricGrid({
   const [picks, setPicks] = useState<string[]>([]);
   // Mirrors the grid's month selectors, so Export CSV carries the months on screen.
   const [range, setRange] = useState({ from: 1, to: horizon });
-  const [customer, setCustomer] = useState('');
+  const [customer, setCustomer] = useState<string[]>([]);
   const [hideZero, setHideZero] = useState(false);
   // Kept across metric tabs, so "biggest first" carries from Revenue to Cost.
   const [sort, setSort] = useState<GridSort>(null);
@@ -177,7 +177,7 @@ export function MetricGrid({
             subtitle: [
               m.unit ?? '',
               statusFilter && status !== 'combined' ? `${status[0]!.toUpperCase()}${status.slice(1)} only` : '',
-              customerFilter && customer ? customer : '',
+              customerFilter ? customerSubtitle(customer) : '',
               zeroFilter && hideZero ? 'zero rows hidden' : '',
               pickedRows.length > 0 ? pickedRows.map(rowLabel).join(', ') : '',
             ].filter(Boolean).join(' · ') || undefined,
