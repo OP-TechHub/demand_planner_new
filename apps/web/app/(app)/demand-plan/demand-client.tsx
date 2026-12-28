@@ -88,8 +88,11 @@ export function DemandClient({
   );
   const fullRange = fromMonth === 1 && toMonth === horizon;
 
-  // Keep the range coherent: dragging one end past the other pushes the other end.
-  const onFrom = (v: number) => { setFromMonth(v); if (v > toMonth) setToMonth(v); };
+  // Picking a start month proposes the twelve months from it, as the output
+  // grids do — a year is how the plan is read. Only a proposal: the end month
+  // can be moved after, and Reset puts the whole horizon back. Moving the end
+  // before the start pulls the start back with it.
+  const onFrom = (v: number) => { setFromMonth(v); setToMonth(Math.min(v + 11, horizon)); };
   const onTo = (v: number) => { setToMonth(v); if (v < fromMonth) setFromMonth(v); };
 
   const yearStart = (mo: number) => mo > 1 && (mo - 1) % 12 === 0;
