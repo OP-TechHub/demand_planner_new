@@ -783,7 +783,8 @@ function MonthSelector({
   onChangeRef.current = onChange;
   useEffect(() => { onChangeRef.current(key ? key.split(',').map(Number) : []); }, [key]);
 
-  const onFrom = (v: number) => { setFromMonth(v); if (v > toMonth) setToMonth(v); };
+  // Picking a start month proposes the twelve months from it; the end can be moved after.
+  const onFrom = (v: number) => { setFromMonth(v); setToMonth(Math.min(v + 11, months)); };
   const onTo = (v: number) => { setToMonth(v); if (v < fromMonth) setFromMonth(v); };
   const togglePick = (m: number) => setPicked((prev) => (prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]));
 

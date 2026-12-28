@@ -54,8 +54,10 @@ export function OptimizerClient({
   const [to, setTo] = useState(firstActive);
   const nameCol = useResizableColumn('optimizer-program', 256);
 
-  // Keep the range coherent: pushing one end past the other carries the other with it.
-  const onFrom = (v: number) => { setFrom(v); if (v > to) setTo(v); };
+  // Picking a start month proposes the twelve months from it (indexes are
+  // 0-based here, so the last is months - 1); the end can be moved after, and
+  // moving it before the start pulls the start back.
+  const onFrom = (v: number) => { setFrom(v); setTo(Math.min(v + 11, months - 1)); };
   const onTo = (v: number) => { setTo(v); if (v < from) setFrom(v); };
 
   const span = to - from + 1;

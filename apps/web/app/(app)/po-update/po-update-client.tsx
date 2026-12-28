@@ -106,8 +106,9 @@ export function PoUpdateClient({
 
   const months = useMemo(() => Array.from({ length: horizon }, (_, i) => i + 1), [horizon]);
 
-  // Keep the range coherent: dragging one end past the other pushes the other.
-  const onFrom = (v: number) => { setFrom(v); if (v > to) setTo(v); };
+  // Picking a start month proposes the twelve months from it (the end can be
+  // moved after); moving the end before the start pulls the start back.
+  const onFrom = (v: number) => { setFrom(v); setTo(Math.min(v + 11, horizon)); };
   const onTo = (v: number) => { setTo(v); if (v < from) setFrom(v); };
 
   // Fold the per-month rows back into POs, keyed by program. Quantity is uniform
