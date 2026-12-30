@@ -390,7 +390,27 @@ month shown is left out. A pop-up says how many cells were pasted.
 - **Harvest** — import a wide CSV of `bucket_name × M1..M60`. Cells fill harvest
   capacity; unknown bucket names are skipped and reported.
 
-After any import, **recompute** to see the effect.
+After any of these imports, **recompute** to see the effect.
+
+### Importing Actual Harvest from the GSF-Stock Report
+
+Download the workbook from OneDrive as an Excel file, then on **Harvest Plan → Actual
+Harvest** click **Import from sheet** and choose it. This needs the Actual Harvest
+permission. Nothing is saved until you confirm.
+
+- It reads the **Size Ranges** tab and adds up the harvests by month and size, using each
+  one's Harvest Date. Harvests before December 2026 are skipped.
+- The preview lists every harvest. One with a mistake in it (sizes that don't add up to
+  Total, a heading or date that can't be read) **can't be ticked**: fix it in Excel and
+  upload again. One that only looks odd, such as a date in a different month from the
+  heading above it, starts unticked, and you decide.
+- **The sheet replaces the whole month.** Figures typed by hand in an imported month are
+  overwritten. A month with no ticked harvest is left as it was.
+- A size range that isn't in the Actual Harvest list yet is added to it, for every plan.
+- Upload the latest file whenever you want the planner to catch up. Uploading the same file
+  twice changes nothing.
+
+No recompute is needed: actuals are not used by the calculations.
 
 ### Exporting
 

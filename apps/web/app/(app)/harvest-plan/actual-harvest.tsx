@@ -1,8 +1,8 @@
 'use client';
 
-import { useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { ClipboardCheck, Plus, Save, Trash2 } from 'lucide-react';
+import { ClipboardCheck, FileUp, Plus, Save, Trash2 } from 'lucide-react';
 import { toast } from '@/components/ui/toast';
 import { monthLabel, type HarvestActualBucket, type HarvestActualCell } from '@oceanpick/shared';
 import { cn } from '@/lib/utils';
@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { ScrollX } from '@/components/ui/scroll-x';
 import { useInputGridSelection, pasteCellCls } from '@/components/paste-grid';
 import { saveHarvestActual, saveActualBucket, removeActualBucket } from './actions';
+import { ActualImport } from './actual-import';
 
 type Row = { id: string | null; name: string; bucket?: HarvestActualBucket };
 
@@ -69,16 +70,22 @@ export function ActualHarvestTable({
     return out;
   }, [actual]);
   const [vals, setVals] = useState<Record<string, string>>(initial);
+  // Take figures that changed on the server (an import, say) unless something
+  // typed here is still unsaved. Otherwise the old ones would stay on screen
+  // and the next save would write them back.
+  const shown = useRef(initial);
+  useEffect(() => {
+    const before = shown.current;
+    shown.current = initial;
+    if (before !== initial) setVals((v) => (sameCells(v, before) ? initial : v));
+  }, [initial]);
+  const [importing, setImporting] = useState(false);
   const [saving, startSave] = useTransition();
   // null = closed; 'new' = adding; a bucket = editing that one.
   const [bucketModal, setBucketModal] = useState<HarvestActualBucket | 'new' | null>(null);
   // Same default the Buckets page offers: after the last bucket, in steps of 10.
   const nextOrder = (Math.max(0, ...buckets.map((b) => b.sort_order)) || 0) + 10;
-  const dirty = useMemo(() => {
-    const keys = new Set([...Object.keys(initial), ...Object.keys(vals)]);
-    for (const k of keys) if ((initial[k] ?? '') !== (vals[k] ?? '')) return true;
-    return false;
-  }, [initial, vals]);
+  const dirty = useMemo(() => !sameCells(initial, vals), [initial, vals]);
 
   const rows: Row[] = [
     ...buckets.map((b) => ({ id: b.id as string | null, name: b.is_archived ? `${b.name} (removed)` : b.name, bucket: b })),
@@ -157,6 +164,17 @@ export function ActualHarvestTable({
               title="Add a size to the Actual Harvest list. It does not appear on the capacity grid or the request plan."
             >
               <Plus className="h-4 w-4" /> Add bucket
+            </Button>
+          )}
+          {canEditActual && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setImporting(true)}
+              disabled={saving || dirty}
+              title={dirty ? 'Save your changes first.' : 'Fill in the months from the GSF-Stock Report workbook.'}
+            >
+              <FileUp className="h-4 w-4" /> Import from sheet
             </Button>
           )}
           {canEditActual && (
@@ -274,6 +292,18 @@ export function ActualHarvestTable({
         </p>
       )}
 
+      {importing && canEditActual && (
+        <ActualImport
+          planId={planId}
+          planStartDate={planStartDate}
+          horizon={horizon}
+          buckets={buckets}
+          actual={actual}
+          onClose={() => setImporting(false)}
+          onDone={(msg) => { setImporting(false); toast.success(msg); router.refresh(); }}
+        />
+      )}
+
       {/* A new bucket arrives through router.refresh() as one more row, with
           nothing recorded. Figures typed but not yet saved stay put: the row
           state is keyed by bucket id, not by position. */}
@@ -288,6 +318,12 @@ export function ActualHarvestTable({
       )}
     </section>
   );
+}
+
+/** Whether two sets of cells hold the same figures; a missing cell is a blank one. */
+function sameCells(a: Record<string, string>, b: Record<string, string>): boolean {
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if ((a[k] ?? '') !== (b[k] ?? '')) return false;
+  return true;
 }
 
 /** Add, rename or remove one size on the Actual Harvest list. */

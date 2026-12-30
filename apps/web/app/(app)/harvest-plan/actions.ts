@@ -7,7 +7,9 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { notifyPlanChanges, type NotifyTrigger } from '@/lib/notify-changes';
 import { runInBackground } from '@/lib/background';
 import type { WideRow, WideImportResult } from '@/components/wide-grid-import';
-import { type HarvestRequestMode } from '@oceanpick/shared';
+import { getMyPlanGrants, getProfile } from '@/lib/plan';
+import { HARVEST_IMPORT_FROM, compareSizes, normaliseSize } from '@/lib/harvest-sheet';
+import { canEditPlanSection, monthIndexOfDate, type HarvestRequestMode, type UserRole } from '@oceanpick/shared';
 
 export type SaveResult = { error: string | null };
 
@@ -502,6 +504,121 @@ export async function saveHarvestActual(
   await notifyAfterSave(planId, 'harvest_actual');
   revalidatePath('/harvest-plan');
   return { error: null };
+}
+
+/**
+ * Import actual harvest read from the GSF-Stock Report (lib/harvest-sheet.ts),
+ * already added up per month and size.
+ *
+ * The sheet wins for every month it has figures for: anything else recorded in
+ * those months, typed by hand or on the "No size stated" line, is cleared so
+ * the month equals the sheet. Months not sent are left alone, and months before
+ * HARVEST_IMPORT_FROM are refused. A size the list doesn't have is added to it.
+ *
+ * The write itself is saveHarvestActual's, so access, audit and the change
+ * email are the same as saving by hand.
+ */
+export async function importHarvestActual(
+  planId: string,
+  rows: { month_index: number; size: string; kg: number }[]
+): Promise<SaveResult & { unchanged?: boolean; addedSizes?: number }> {
+  if (!planId) return { error: 'Missing plan.' };
+  if (!rows.length) return { error: 'Nothing to import.' };
+
+  const supabase = await createClient();
+  const [{ data: plan }, profile, grants] = await Promise.all([
+    supabase
+      .from('plans')
+      .select('org_id, plan_start_date, horizon_months, is_locked, is_sandbox, owner_user_id')
+      .eq('id', planId).is('deleted_at', null).maybeSingle(),
+    getProfile(),
+    getMyPlanGrants(planId),
+  ]);
+  if (!profile) return { error: 'Your session expired. Sign in again.' };
+  if (!plan) return { error: 'Plan not found.' };
+  // Checked before any size is added: the size list is org-wide, so its own
+  // policy would let someone through who cannot write to this plan.
+  if (!canEditPlanSection(plan, { id: profile.id, role: profile.role as UserRole }, grants.has('harvest_actual'))) {
+    return { error: actualPermError('row-level security') };
+  }
+
+  // A plan starting after the cut-off is all importable, hence the 1.
+  const earliest = plan.plan_start_date.slice(0, 7) >= HARVEST_IMPORT_FROM
+    ? 1
+    : monthIndexOfDate(plan.plan_start_date, `${HARVEST_IMPORT_FROM}-01`, plan.horizon_months);
+  const byCell = new Map<string, { month: number; size: string; kg: number }>();
+  for (const r of rows) {
+    const size = normaliseSize(String(r.size ?? ''));
+    if (!size || size.length > 40) return { error: 'A size range is missing or too long.' };
+    if (!Number.isInteger(r.month_index) || r.month_index > plan.horizon_months || earliest === null || r.month_index < earliest) {
+      return { error: `Month ${r.month_index} can’t be imported into this plan.` };
+    }
+    if (!Number.isFinite(r.kg) || r.kg < 0) return { error: `The weight for ${size} must be zero or greater.` };
+    const k = `${r.month_index}:${size}`;
+    const cell = byCell.get(k) ?? { month: r.month_index, size, kg: 0 };
+    cell.kg += r.kg;
+    byCell.set(k, cell);
+  }
+  const months = [...new Set([...byCell.values()].map((c) => c.month))];
+  // A size nothing was landed in needs no row, and must not add a bucket.
+  const cells = [...byCell.values()].filter((c) => Math.round(c.kg) > 0);
+
+  const [{ data: bucketRows, error: be }, { data: existingRows, error: ee }] = await Promise.all([
+    supabase.from('harvest_actual_buckets').select('id, name, sort_order, is_archived').eq('org_id', plan.org_id).order('sort_order'),
+    supabase.from('harvest_actual').select('bucket_id, month_index, quantity_kg_wr').eq('plan_id', planId).in('month_index', months),
+  ]);
+  if (be || ee) return { error: (be ?? ee)!.message };
+
+  type BucketRow = { id: string; name: string; sort_order: number; is_archived: boolean };
+  const buckets = (bucketRows ?? []) as BucketRow[];
+  const idBySize = new Map<string, string>();
+  // Current sizes first, so an archived namesake never takes the figures.
+  for (const b of [...buckets].sort((a, z) => Number(a.is_archived) - Number(z.is_archived))) {
+    const size = normaliseSize(b.name);
+    if (!idBySize.has(size)) idBySize.set(size, b.id);
+  }
+
+  const sizes = [...new Set(cells.map((c) => c.size))].sort(compareSizes);
+  const archived = new Set(buckets.filter((b) => b.is_archived).map((b) => b.id));
+  const restore = sizes.map((s) => idBySize.get(s)).filter((id): id is string => !!id && archived.has(id));
+  if (restore.length) {
+    const { error } = await supabase.from('harvest_actual_buckets')
+      .update({ is_archived: false, updated_by: profile.id }).in('id', restore);
+    if (error) return { error: actualBucketError(error.message) };
+  }
+  const missing = sizes.filter((s) => !idBySize.has(s));
+  if (missing.length) {
+    const last = Math.max(0, ...buckets.map((b) => b.sort_order));
+    const { data: added, error } = await supabase.from('harvest_actual_buckets')
+      .insert(missing.map((name, i) => ({
+        org_id: plan.org_id, name, sort_order: last + (i + 1) * 10, created_by: profile.id, updated_by: profile.id,
+      })))
+      .select('id, name');
+    if (error) return { error: actualBucketError(error.message) };
+    for (const b of (added ?? []) as { id: string; name: string }[]) idBySize.set(b.name, b.id);
+  }
+
+  // The sheet's figures, plus a zero for whatever else those months hold.
+  const key = (bucketId: string | null, month: number) => `${bucketId ?? ''}:${month}`;
+  const entries = new Map<string, { bucket_id: string | null; month_index: number; quantity_kg_wr: number }>();
+  const current = new Map<string, number>();
+  for (const r of (existingRows ?? []) as { bucket_id: string | null; month_index: number; quantity_kg_wr: number }[]) {
+    entries.set(key(r.bucket_id, r.month_index), { bucket_id: r.bucket_id, month_index: r.month_index, quantity_kg_wr: 0 });
+    current.set(key(r.bucket_id, r.month_index), Number(r.quantity_kg_wr));
+  }
+  for (const c of cells) {
+    const id = idBySize.get(c.size);
+    if (!id) return { error: `Could not add the size ${c.size}.` };
+    entries.set(key(id, c.month), { bucket_id: id, month_index: c.month, quantity_kg_wr: Math.round(c.kg) });
+  }
+
+  // Uploading the same sheet twice should not log or email a change.
+  if ([...entries].every(([k, e]) => (current.get(k) ?? 0) === e.quantity_kg_wr)) {
+    revalidatePath('/harvest-plan');
+    return { error: null, unchanged: true };
+  }
+  const res = await saveHarvestActual(planId, [...entries.values()]);
+  return { ...res, addedSizes: missing.length };
 }
 
 /**
