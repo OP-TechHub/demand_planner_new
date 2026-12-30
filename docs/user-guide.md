@@ -394,7 +394,8 @@ After any of these imports, **recompute** to see the effect.
 
 ### Importing Actual Harvest from the GSF-Stock Report
 
-Download the workbook from OneDrive as an Excel file, then on **Harvest Plan → Actual
+Download the workbook from OneDrive as an Excel file, or open its **Size Ranges** tab and
+download that as CSV. Either works. Then on **Harvest Plan → Actual
 Harvest** click **Import from sheet** and choose it. This needs the Actual Harvest
 permission. Nothing is saved until you confirm.
 

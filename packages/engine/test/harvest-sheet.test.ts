@@ -90,6 +90,28 @@ describe('readHarvestSheet', () => {
   });
 });
 
+describe('CSV download', () => {
+  const one = (heading: string | null, date: string) =>
+    readHarvestSheet(sheet(heading, { at: [1, 0], cells: block('611', date, [['900g Down', '1,881.1'], ['900gup', '99.3']], '1980.4') }), TODAY, { csv: true });
+
+  it('reads text figures and month-first dates', () => {
+    expect(one('December', '12/4/2026').harvests[0]).toMatchObject({ date: '2026-12-04', errors: [], warnings: [] });
+    expect(one('December', '12/4/2026').harvests[0]!.kg).toBeCloseTo(1980.4);
+    expect(one(null, '12/4/2026').harvests[0]!.date).toBe('2026-12-04');
+  });
+  it('reads a date typed day-first by its heading, or when only that fits', () => {
+    expect(one('December', '4/12/2026').harvests[0]!.date).toBe('2026-12-04');
+    expect(one('December', '29/12/2026').harvests[0]!.date).toBe('2026-12-29');
+  });
+  it('still warns about PL 610', () => {
+    expect(one('November', '12/30/2026').harvests[0]!.warnings).toEqual(['Dated December but listed under November.']);
+  });
+  it('rejects a percentage in place of a weight', () => {
+    const g = sheet('December', { at: [1, 0], cells: block('1', '12/4/2026', [['900g up', '48%']], '100') });
+    expect(readHarvestSheet(g, TODAY, { csv: true }).harvests[0]!.errors[0]).toContain('"48%"');
+  });
+});
+
 describe('sizes', () => {
   it('gives one spelling per size', () => {
     expect(['900gup', '900g Up', ' 900G  UP '].map(normaliseSize)).toEqual(['900g up', '900g up', '900g up']);
