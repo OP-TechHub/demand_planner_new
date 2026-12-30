@@ -596,19 +596,18 @@ export function HarvestClient({
   );
 }
 
-export type RequiredHarvest = { po: number[]; active: number[]; pipeline: number[] };
+export type RequiredHarvest = { po: number[]; active: number[] };
 
 /** Firmness colours — the Order Book's, so the two pages read the same. */
 const REQ_SEGMENTS = [
   { key: 'po', label: 'PO received', color: '#3b82f6' },
   { key: 'active', label: 'Active, no PO', color: '#ec4899' },
-  { key: 'pipeline', label: 'Pipeline', color: '#f59e0b' },
 ] as const;
 
 /**
  * Required harvest: one total per month, with a bar showing how much of it is
- * firm (PO), forecast (active, no PO) or inquiry (pipeline). Hovering a month
- * shows the split. Totals only — no size-bucket breakdown.
+ * firm (PO) or forecast (active, no PO). Pipeline is not counted. Hovering a
+ * month shows the split. Totals only — no size-bucket breakdown.
  */
 function RequiredHarvestTable({
   planStartDate,
@@ -662,7 +661,7 @@ function RequiredHarvestTable({
         <h2 className="text-lg font-semibold">Required Harvest</h2>
         <p className="text-xs text-muted-foreground">
           Whole round (kg WR) needed to fulfil the demand plan each month — demand ÷ primary yield, all sizes together.
-          Hover a month for the split.
+          Pipeline programs are not counted. Hover a month for the split.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">

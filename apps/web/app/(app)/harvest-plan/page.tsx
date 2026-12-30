@@ -68,15 +68,14 @@ export default async function HarvestPlanPage() {
   ]);
 
   // Required harvest: the whole round the demand book needs, demand_fp /
-  // primary_yield (spec §2.2), split by how firm the demand is — the same three
-  // groups the Order Book colours. Read straight from the demand plan, so it
-  // doesn't wait on a recalculation. Pipeline counts its full ask: this is what
-  // it would take to fulfil it, not what supply can cover.
+  // primary_yield (spec §2.2), split into PO received and active without a PO,
+  // as the Order Book colours them. Pipeline programs are left out: they are
+  // inquiries, not demand to harvest for. Read straight from the demand plan,
+  // so it doesn't wait on a recalculation.
   const horizon = plan.horizon_months;
   const required = {
     po: new Array<number>(horizon).fill(0),
     active: new Array<number>(horizon).fill(0),
-    pipeline: new Array<number>(horizon).fill(0),
   };
   const overrides = new Map<string, number>();
   for (const d of demand as { program_id: string; month_index: number; demand_fp: number }[]) {
@@ -87,6 +86,7 @@ export default async function HarvestPlanPage() {
   );
   type Prog = { id: string; status: string; primary_yield: number; max_monthly_demand_fp: number };
   for (const p of (progs ?? []) as Prog[]) {
+    if (p.status === 'pipeline') continue;
     const y = Number(p.primary_yield);
     if (!(y > 0)) continue;
     for (let m = 1; m <= horizon; m++) {
@@ -94,9 +94,8 @@ export default async function HarvestPlanPage() {
       const dem = overrides.get(k) ?? Number(p.max_monthly_demand_fp);
       if (!(dem > 0)) continue;
       const wr = dem / y;
-      if (p.status === 'pipeline') required.pipeline[m - 1] += wr;
-      // A PO is firm whatever the program's status, as on the Order Book.
-      else if (hasPo.has(k)) required.po[m - 1] += wr;
+      // A PO is firm even on an inactive program, as on the Order Book.
+      if (hasPo.has(k)) required.po[m - 1] += wr;
       else if (p.status === 'active') required.active[m - 1] += wr;
     }
   }
