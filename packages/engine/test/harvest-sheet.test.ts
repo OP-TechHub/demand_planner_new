@@ -121,4 +121,11 @@ describe('sizes', () => {
     expect(['1600g up', '900-1400g', '900g up', '900g down', '350-600g', '350g down'].sort(compareSizes))
       .toEqual(['350g down', '900g down', '350-600g', '900-1400g', '900g up', '1600g up']);
   });
+  it('orders the Actual Harvest list as it is really named', () => {
+    const names = ['800-2000g', '800g up', '0-600g', '600-800g', '1100-1500g', '2000g Up', '800g down', '870-1800g', '1800-2200g', '1800g up', '900g Down', '900 - 1800g', '900-1400g'];
+    expect(names.sort((a, b) => compareSizes(normaliseSize(a), normaliseSize(b)))).toEqual([
+      '0-600g', '800g down', '900g Down', '600-800g', '800-2000g', '800g up', '870-1800g', '900-1400g', '900 - 1800g',
+      '1100-1500g', '1800-2200g', '1800g up', '2000g Up',
+    ]);
+  });
 });
