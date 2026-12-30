@@ -587,6 +587,24 @@ export function effectiveMonthlyRequest(
   return { values, dailyMonths };
 }
 
+/**
+ * Planned harvest not landed yet, carried into each month: what was available
+ * the month before (its plan plus whatever it was carried) less what was
+ * actually landed. It keeps rolling, and goes negative after an over-harvest.
+ *
+ * Only a month with actuals recorded passes anything on; the rest would carry
+ * their whole plan. Null means nothing to carry: the first month, or the month
+ * before has no actuals. Both arrays are indexed month−1.
+ */
+export function harvestCarriedForward(plan: number[], actual: (number | null)[]): (number | null)[] {
+  const carried: (number | null)[] = [];
+  for (let i = 0; i < plan.length; i++) {
+    const landed = i > 0 ? actual[i - 1] ?? null : null;
+    carried.push(landed === null ? null : plan[i - 1] + (carried[i - 1] ?? 0) - landed);
+  }
+  return carried;
+}
+
 const MONTH_ABBR = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 /**
