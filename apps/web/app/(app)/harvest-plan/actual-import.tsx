@@ -10,8 +10,10 @@ import {
   normaliseSize,
   readHarvestSheet,
   worksheetToGrid,
+  type SheetGrid,
   type SheetHarvest,
 } from '@/lib/harvest-sheet';
+import { parseCsv } from '@/lib/csv';
 import { cn } from '@/lib/utils';
 import { Dialog } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -64,17 +66,29 @@ export function ActualImport({
     if (!file) return;
     setReading(true);
     try {
-      // Loaded on demand: the spreadsheet library is large.
-      const ExcelJS = (await import('exceljs')).default;
-      const wb = new ExcelJS.Workbook();
-      await wb.xlsx.load(await file.arrayBuffer());
-      const ws = wb.worksheets.find((w) => w.name.trim().toLowerCase() === HARVEST_SHEET_NAME.toLowerCase());
-      if (!ws) {
-        setError(`This workbook has no “${HARVEST_SHEET_NAME}” tab. Choose the GSF-Stock Report.`);
-        return;
+      const csv = /\.csv$/i.test(file.name);
+      let grid: SheetGrid;
+      if (csv) {
+        grid = parseCsv(await file.text());
+      } else {
+        // Loaded on demand: the spreadsheet library is large.
+        const ExcelJS = (await import('exceljs')).default;
+        const wb = new ExcelJS.Workbook();
+        await wb.xlsx.load(await file.arrayBuffer());
+        const ws = wb.worksheets.find((w) => w.name.trim().toLowerCase() === HARVEST_SHEET_NAME.toLowerCase());
+        if (!ws) {
+          setError(`This workbook has no “${HARVEST_SHEET_NAME}” tab. Choose the GSF-Stock Report.`);
+          return;
+        }
+        grid = worksheetToGrid(ws);
       }
       // en-CA writes a local date as YYYY-MM-DD.
-      const res = readHarvestSheet(worksheetToGrid(ws), new Date().toLocaleDateString('en-CA'));
+      const res = readHarvestSheet(grid, new Date().toLocaleDateString('en-CA'), { csv });
+      // A CSV holds one tab and doesn't name it, so a wrong one shows up as no harvests at all.
+      if (csv && !res.harvests.length && !res.skippedEarlier) {
+        setError(`No harvests found. Open the “${HARVEST_SHEET_NAME}” tab before downloading the CSV.`);
+        return;
+      }
       const lines = res.harvests.map((h): Line => {
         const month = h.date ? monthIndexOfDate(planStartDate, h.date, horizon) : null;
         return h.date && month === null ? { ...h, month, errors: [...h.errors, 'Outside this plan’s months.'] } : { ...h, month };
@@ -82,7 +96,7 @@ export function ActualImport({
       setLoaded({ lines, skippedEarlier: res.skippedEarlier });
       setTicked(new Set(lines.filter((l) => !l.errors.length && !l.warnings.length).map((l) => l.cell)));
     } catch {
-      setError('Could not read this file. Save it as an Excel workbook (.xlsx) and try again.');
+      setError('Could not read this file. Use the Excel workbook (.xlsx) or the tab’s CSV download.');
     } finally {
       setReading(false);
     }
@@ -140,13 +154,13 @@ export function ActualImport({
       onClose={pending ? () => {} : onClose}
       className="max-w-2xl"
       title="Import actual harvest"
-      description={`Reads the “${HARVEST_SHEET_NAME}” tab of the GSF-Stock Report, for harvests from ${fromLabel} onwards.`}
+      description={`Upload the GSF-Stock Report (.xlsx), or its “${HARVEST_SHEET_NAME}” tab downloaded as CSV. Reads harvests from ${fromLabel} onwards.`}
     >
       <div className="max-h-[70vh] space-y-4 overflow-y-auto">
         <input
           type="file"
-          accept=".xlsx"
-          aria-label="GSF-Stock Report workbook"
+          accept=".xlsx,.csv,text/csv"
+          aria-label="GSF-Stock Report file"
           onChange={onFile}
           disabled={reading || pending}
           className="block w-full cursor-pointer rounded-md border border-input bg-card text-sm text-muted-foreground file:mr-3 file:cursor-pointer file:border-0 file:bg-muted file:px-3 file:py-2 file:text-sm file:font-medium file:text-foreground hover:file:bg-muted/70"

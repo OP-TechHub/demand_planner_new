@@ -80,6 +80,28 @@ export function compareSizes(a: string, b: string): number {
   return al !== bl ? (al < bl ? -1 : 1) : ah === bh ? a.localeCompare(b) : ah < bh ? -1 : 1;
 }
 
+/** A weight. In a CSV every cell is text, so "1,881.1" counts as a number. */
+function readNumber(v: string | number | null | undefined): number | null {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  const t = text(v);
+  return /^-?(\d+|\d{1,3}(,\d{3})+)(\.\d+)?$/.test(t) ? Number(t.replace(/,/g, '')) : null;
+}
+
+/**
+ * A date from the sheet's CSV download. Excel writes real dates month-first
+ * there ("12/4/2026" is 4 December) while dates typed as text stay day-first,
+ * and nothing in the file says which is which. When both readings are possible
+ * the month heading above the block decides, then month-first.
+ */
+function readCsvDate(v: string | number | null | undefined, heading: number | null): string | null {
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text(v));
+  const dayFirst = readDate(v);
+  if (!m) return dayFirst;
+  const monthFirst = readDate(`${m[3]}-${m[1]}-${m[2]}`);
+  if (heading !== null && dayFirst && Number(dayFirst.slice(5, 7)) - 1 === heading) return dayFirst;
+  return monthFirst ?? dayFirst;
+}
+
 /** A real date, or day-first text ("15/04/2026"), as 'YYYY-MM-DD'. */
 function readDate(v: string | number | null | undefined): string | null {
   const t = text(v);
@@ -114,7 +136,8 @@ function headingMonth(grid: SheetGrid, col: number): number | null {
   return null;
 }
 
-function readBlock(grid: SheetGrid, row: number, col: number, today: string): SheetHarvest {
+function readBlock(grid: SheetGrid, row: number, col: number, today: string, csv: boolean): SheetHarvest {
+  const heading = headingMonth(grid, col);
   const at = (r: number, c: number) => grid[r]?.[c] ?? null;
   const out: SheetHarvest = {
     cell: cellName(row, col), pl: text(at(row, col + 1)), cage: '', date: null, sizes: [], kg: 0, errors: [], warnings: [],
@@ -128,7 +151,7 @@ function readBlock(grid: SheetGrid, row: number, col: number, today: string): Sh
     if (CAGE_LABEL.test(label)) out.cage = text(at(r, col + 1));
     else if (DATE_LABEL.test(label)) {
       rawDate = text(at(r, col + 1));
-      out.date = readDate(at(r, col + 1));
+      out.date = csv ? readCsvDate(at(r, col + 1), heading) : readDate(at(r, col + 1));
     } else if (KG_LABEL.test(label)) { kgRow = r; break; }
   }
 
@@ -146,11 +169,11 @@ function readBlock(grid: SheetGrid, row: number, col: number, today: string): Sh
     const name = text(at(head, c));
     const value = at(kgRow, c);
     if (TOTAL_LABEL.test(name)) {
-      if (typeof value === 'number') total = value;
+      total = readNumber(value);
       break;
     }
     if (!name) {
-      if (typeof value === 'number') out.errors.push(`${cellName(kgRow, c)} has a figure but no size heading above it.`);
+      if (readNumber(value) !== null) out.errors.push(`${cellName(kgRow, c)} has a figure but no size heading above it.`);
       break;
     }
     if (KG_LABEL.test(name) || PL_LABEL.test(name)) break;
@@ -161,8 +184,8 @@ function readBlock(grid: SheetGrid, row: number, col: number, today: string): Sh
       continue;
     }
     // A blank weight is a size nothing was landed in.
-    const kg = value === null || value === '' ? 0 : value;
-    if (typeof kg !== 'number' || !Number.isFinite(kg) || kg < 0) {
+    const kg = text(value) === '' ? 0 : readNumber(value);
+    if (kg === null || kg < 0) {
       out.errors.push(`${size} has "${text(value)}" where a weight should be.`);
       continue;
     }
@@ -177,7 +200,6 @@ function readBlock(grid: SheetGrid, row: number, col: number, today: string): Sh
   }
 
   if (out.date) {
-    const heading = headingMonth(grid, col);
     const month = Number(out.date.slice(5, 7)) - 1;
     if (heading !== null && heading !== month) {
       const msg = `Dated ${MONTH_NAMES[month]} but listed under ${MONTH_NAMES[heading]}.`;
@@ -190,15 +212,19 @@ function readBlock(grid: SheetGrid, row: number, col: number, today: string): Sh
   return out;
 }
 
-/** Every harvest on the sheet from HARVEST_IMPORT_FROM on. `today` is 'YYYY-MM-DD'. */
-export function readHarvestSheet(grid: SheetGrid, today: string): SheetReadResult {
+/**
+ * Every harvest on the sheet from HARVEST_IMPORT_FROM on. `today` is
+ * 'YYYY-MM-DD'. Pass `csv` when the grid came from the tab's CSV download,
+ * whose dates are written differently.
+ */
+export function readHarvestSheet(grid: SheetGrid, today: string, { csv = false } = {}): SheetReadResult {
   const harvests: SheetHarvest[] = [];
   let skippedEarlier = 0;
   grid.forEach((cells, r) => {
     // Rows can be sparse; a plain index loop treats a hole as a blank.
     for (let c = 0; c < cells.length; c++) {
       if (!PL_LABEL.test(text(cells[c]))) continue;
-      const h = readBlock(grid, r, c, today);
+      const h = readBlock(grid, r, c, today, csv);
       // An empty form drawn ready for the next harvest is not a mistake.
       if (!h.pl && !h.date && h.kg === 0) continue;
       const heading = headingMonth(grid, c);
