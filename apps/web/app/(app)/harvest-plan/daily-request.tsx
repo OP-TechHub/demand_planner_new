@@ -61,6 +61,7 @@ export function DailyRequestSection({
   buckets,
   daily,
   settings,
+  planMonthTotal,
   canEdit,
   stickyCol,
 }: {
@@ -71,6 +72,8 @@ export function DailyRequestSection({
   buckets: Bucket[];
   daily: HarvestRequestDailyCell[];
   settings: HarvestRequestSettings;
+  /** The month's Request Plan total, as it stands in the grid above. */
+  planMonthTotal: (month: number) => number;
   canEdit: boolean;
   stickyCol: string;
 }) {
@@ -146,6 +149,8 @@ export function DailyRequestSection({
 
   const rowTotal = (row: Row) => dates.reduce((s, d) => s + shown(row, d), 0);
   const monthTotal = dates.reduce((s, d) => s + dayTotal(d), 0);
+  const planned = planMonthTotal(month);
+  const left = planned - monthTotal;
 
   function persistSettings(next: HarvestRequestSettings, revert: () => void) {
     startSaveSettings(async () => {
@@ -201,8 +206,8 @@ export function DailyRequestSection({
             <CalendarDays className="h-4 w-4 text-muted-foreground" /> Daily request
           </h3>
           <p className="text-xs text-muted-foreground">
-            What the plant asks the farm for before each harvest (kg WR). A month with anything here reads as its sum in
-            the monthly grid above.
+            What the plant asks the farm for before each harvest (kg WR), against the month&rsquo;s plan above. Once a
+            month has anything here, its sum is the amount the monthly grid counts.
           </p>
         </div>
         {canEdit && (
@@ -296,6 +301,7 @@ export function DailyRequestSection({
       {dates.length === 0 ? (
         <p className="rounded-lg border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
           No harvest days in {monthLabel(planStartDate, month)}.
+          {planned > 0 && <> Plan for the month: {planned.toLocaleString()} kg WR.</>}
         </p>
       ) : (
         <ScrollX className="rounded-lg border border-border">
@@ -381,6 +387,20 @@ export function DailyRequestSection({
                   <td className="border-l px-3 py-1.5 text-right tabular-nums">{monthTotal.toLocaleString()}</td>
                 </tr>
               )}
+              <tr className="border-t text-muted-foreground">
+                <td className={cn(stickyCol, 'border-r bg-card px-3 py-1.5')}>Request Plan</td>
+                <td colSpan={dates.length} />
+                <td className="border-l px-3 py-1.5 text-right tabular-nums">{planned > 0 ? planned.toLocaleString() : '—'}</td>
+              </tr>
+              <tr className={cn('border-t', planned > 0 && left < 0 ? 'text-amber-700' : 'text-muted-foreground')}>
+                <td className={cn(stickyCol, 'border-r bg-card px-3 py-1.5')}>
+                  {planned > 0 && left < 0 ? 'Over plan by' : 'Left to request'}
+                </td>
+                <td colSpan={dates.length} />
+                <td className="border-l px-3 py-1.5 text-right font-semibold tabular-nums">
+                  {planned > 0 ? Math.abs(left).toLocaleString() : '—'}
+                </td>
+              </tr>
             </tbody>
           </table>
         </ScrollX>

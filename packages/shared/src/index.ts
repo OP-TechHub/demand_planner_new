@@ -561,7 +561,7 @@ export function harvestDayLabel(date: string): string {
 
 /**
  * The plant's request per bucket and month as it should be read: a month with
- * any daily figures is their sum (the monthly figure for it is superseded), and
+ * any daily figures is their sum (its monthly figure is only the plan), and
  * any other month is its monthly figure. Keyed `${bucketId ?? ''}:${month}`.
  * The page and the assistant both read the request through this, so they agree.
  */

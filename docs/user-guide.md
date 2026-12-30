@@ -366,6 +366,9 @@ Copy a block of numbers in Excel (Ctrl+C) and paste it (Ctrl+V) straight into a 
   **Save changes** (or **Discard**). Blank cells in a copied block leave the cell as it was.
 - **Harvest Request Plan** and **Actual Harvest** — select the boxes and paste, or press
   **Delete** / **Backspace** to empty them all. Save with the table's own Save button.
+  The Request Plan is the plan for the year and can be edited in every month. Once a month
+  has a **Daily request**, the sum of its days is the amount the totals count; the plan stays
+  beside it, and the daily table shows how much of it is left to request.
 - **Edit demand / Edit harvest capacity** (the per-row editors) — paste a row *or* a
   column of months into any box; the values run forward month by month from it.
 
