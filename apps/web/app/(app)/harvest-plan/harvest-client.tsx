@@ -9,6 +9,7 @@ import {
   monthLabel,
   monthIndexOfDate,
   effectiveMonthlyRequest,
+  harvestCarriedForward,
   type Bucket,
   type HarvestCell,
   type HarvestRequestCell,
@@ -198,6 +199,30 @@ export function HarvestClient({
     [visibleMonths, buckets, capacity, paste.entries] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
+  const capacityMonthTotal = (mo: number) => buckets.reduce((s, b) => s + cell(b.id, mo), 0);
+
+  // Carried forward: month totals only, because actuals are graded on their own
+  // size list. Worked out over the whole horizon, so the month filter never
+  // changes it, and from saved actuals. Shown here only — not an engine input.
+  const actualByMonth = new Map<number, number>();
+  for (const r of actual) {
+    actualByMonth.set(r.month_index, (actualByMonth.get(r.month_index) ?? 0) + Math.round(r.quantity_kg_wr));
+  }
+  const carriedAll = harvestCarriedForward(
+    months.map(capacityMonthTotal),
+    months.map((mo) => actualByMonth.get(mo) ?? null)
+  );
+  const carried = (mo: number) => carriedAll[mo - 1] ?? null;
+  // Over a range, only what came into its first month is extra: later carries
+  // are the range's own plan, so summing them would count it twice.
+  const openingCarried = carried(visibleMonths[0]);
+  const carriedText = (v: number | null) =>
+    v === null ? (
+      <span className="text-muted-foreground/40">—</span>
+    ) : (
+      <span className={cn(v < 0 && 'text-destructive')}>{v.toLocaleString()}</span>
+    );
+
   // Exports what's on screen — the month range still round-trips through import,
   // which maps columns by their M<n> header rather than by position.
   function onExport() {
@@ -320,6 +345,46 @@ export function HarvestClient({
                 ))}
                 <td className="border-l px-3 py-1.5 text-right tabular-nums">
                   {monthTotals.reduce((s, t) => s + t, 0).toLocaleString()}
+                </td>
+              </tr>
+              <tr className="border-t bg-muted/20">
+                <td
+                  className={cn(stickyCol, 'border-r bg-card px-3 py-1.5 font-medium')}
+                  title="Planned harvest not landed by the end of the previous month: its total with carried forward, less its actual harvest. Negative when more was landed than was available."
+                >
+                  Carried forward
+                </td>
+                {visibleMonths.map((mo) => (
+                  <td
+                    key={mo}
+                    className={cn('px-2 py-1.5 text-right tabular-nums', yearStart(mo) && 'border-l border-border/60')}
+                    title={
+                      carried(mo) === null
+                        ? mo === 1 ? 'First month of the plan' : `No actual harvest recorded for ${monthLabel(planStartDate, mo - 1)}`
+                        : `${monthLabel(planStartDate, mo - 1)}: available ${(capacityMonthTotal(mo - 1) + (carried(mo - 1) ?? 0)).toLocaleString()} − actual ${(actualByMonth.get(mo - 1) ?? 0).toLocaleString()} kg WR`
+                    }
+                  >
+                    {carriedText(carried(mo))}
+                  </td>
+                ))}
+                <td
+                  className="border-l px-3 py-1.5 text-right tabular-nums"
+                  title="What was carried into the first month shown. Later months' carried amounts are already part of the plan total."
+                >
+                  {carriedText(openingCarried)}
+                </td>
+              </tr>
+              <tr className="border-t bg-muted/40 font-semibold">
+                <td className={cn(stickyCol, 'border-r bg-card px-3 py-1.5')} title="Monthly harvest plan plus the amount carried forward.">
+                  Total + carried forward
+                </td>
+                {visibleMonths.map((mo) => (
+                  <td key={mo} className={cn('px-2 py-1.5 text-right tabular-nums', yearStart(mo) && 'border-l border-border/60')}>
+                    {(capacityMonthTotal(mo) + (carried(mo) ?? 0)).toLocaleString()}
+                  </td>
+                ))}
+                <td className="border-l px-3 py-1.5 text-right tabular-nums">
+                  {(monthTotals.reduce((s, t) => s + t, 0) + (openingCarried ?? 0)).toLocaleString()}
                 </td>
               </tr>
             </tbody>
@@ -495,7 +560,7 @@ export function HarvestClient({
         canEditActual={canEditActual}
         orgId={orgId}
         canEditBuckets={canEditActualBuckets}
-        planMonthTotal={(mo) => buckets.reduce((s, b) => s + cell(b.id, mo), 0)}
+        planMonthTotal={capacityMonthTotal}
         stickyCol={stickyCol}
         yearStart={yearStart}
       />

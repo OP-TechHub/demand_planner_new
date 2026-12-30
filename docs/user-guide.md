@@ -369,6 +369,11 @@ Copy a block of numbers in Excel (Ctrl+C) and paste it (Ctrl+V) straight into a 
   The Request Plan is the plan for the year and can be edited in every month. Once a month
   has a **Daily request**, the sum of its days is the amount the totals count; the plan stays
   beside it, and the daily table shows how much of it is left to request.
+- **Carried forward** (under the capacity grid's TOTAL) — planned harvest not landed by the end
+  of the previous month, once that month's Actual Harvest is saved. It keeps rolling, goes
+  negative after an over-harvest, and shows a dash where the month before has no actuals.
+  **Total + carried forward** is the month's plan plus that amount. For information only: it
+  does not feed the calculations.
 - **Edit demand / Edit harvest capacity** (the per-row editors) — paste a row *or* a
   column of months into any box; the values run forward month by month from it.
 
