@@ -97,8 +97,7 @@ export function HarvestClient({
     'sticky left-0 z-10 transition-shadow group-data-[scrolled=true]/scrollx:shadow-[6px_0_8px_-6px_rgba(0,0,0,0.18)]';
 
   // Request plan: local edits until saved. Blank means nothing requested.
-  // Keyed bucket:month, with an empty bucket standing for the sizeless rows
-  // entered before the request carried a size — see the migration that added it.
+  // Keyed bucket:month, with an empty bucket for a total with no size stated.
   const reqKey = (bucketId: string | null, mo: number) => `${bucketId ?? ''}:${mo}`;
   const initialReq = useMemo(() => {
     const out: Record<string, string> = {};
@@ -112,34 +111,25 @@ export function HarvestClient({
     for (const k of keys) if ((initialReq[k] ?? '') !== (req[k] ?? '')) return true;
     return false;
   }, [initialReq, req]);
-  // A month the plant has stated by harvest day reads as the sum of its days,
-  // and its monthly boxes give way to that figure — see effectiveMonthlyRequest.
+  // The boxes hold the plant's plan for the year. Once a month is stated by
+  // harvest day, the sum of its days is the correct amount: it is what the
+  // totals count, and the plan stays beside it — see effectiveMonthlyRequest.
   const daily = useMemo(
     () => effectiveMonthlyRequest([], requestDaily, planStartDate, horizon),
     [requestDaily, planStartDate, horizon]
   );
   const isDailyMonth = (mo: number) => daily.dailyMonths.has(mo);
-  const reqValue = (bucketId: string | null, mo: number) =>
-    isDailyMonth(mo)
-      ? Math.round(daily.values.get(reqKey(bucketId, mo)) ?? 0)
-      : Number(req[reqKey(bucketId, mo)] ?? '') || 0;
-
-  // The sizeless line only exists while there is something on it. Once the
-  // plant restates those months by bucket and clears it, the row goes for good
-  // — which is why it is driven by the live edits, not by what was loaded.
-  const hasSizeless = useMemo(
-    () => months.some((mo) => reqValue(null, mo) > 0),
-    [months, req, daily] // eslint-disable-line react-hooks/exhaustive-deps
-  );
+  const planValue = (bucketId: string | null, mo: number) => Number(req[reqKey(bucketId, mo)] ?? '') || 0;
+  const dailyValue = (bucketId: string | null, mo: number) => Math.round(daily.values.get(reqKey(bucketId, mo)) ?? 0);
+  const effValue = (bucketId: string | null, mo: number) =>
+    isDailyMonth(mo) ? dailyValue(bucketId, mo) : planValue(bucketId, mo);
 
   const reqRows = [
     ...buckets.map((b) => ({ id: b.id as string | null, name: b.name })),
-    // Kept last and only while it holds something: it is history, not
-    // a bucket, and it must not read as one more size.
-    ...(hasSizeless ? [{ id: null, name: 'No size stated' }] : []),
+    // Kept last: a month's total, not one more size.
+    { id: null, name: 'No size stated' },
   ];
   const setReqCell = (row: number, col: number, v: string) => {
-    if (isDailyMonth(visibleMonths[col])) return; // a roll-up, not an input
     setReq((prev) => ({ ...prev, [reqKey(reqRows[row].id, visibleMonths[col])]: v }));
   };
   // Drag or Shift+click across the boxes, then Delete clears them all; a paste lands at the top-left.
@@ -152,18 +142,16 @@ export function HarvestClient({
   });
 
   const reqBucketTotal = (bucketId: string | null) =>
-    visibleMonths.reduce((sum, mo) => sum + reqValue(bucketId, mo), 0);
-  const reqMonthTotal = (mo: number) =>
-    buckets.reduce((sum, b) => sum + reqValue(b.id, mo), 0) + reqValue(null, mo);
+    visibleMonths.reduce((sum, mo) => sum + effValue(bucketId, mo), 0);
+  const reqMonthTotal = (mo: number) => reqRows.reduce((sum, r) => sum + effValue(r.id, mo), 0);
+  const planMonthTotal = (mo: number) => reqRows.reduce((sum, r) => sum + planValue(r.id, mo), 0);
 
   function saveRequest() {
     // Every bucket in every month, so a cleared cell is deleted rather than left
-    // behind at its old value. The sizeless row goes too, so it can be emptied.
-    // Months stated by day are left out: their monthly figure is not edited here.
-    const entries = months.filter((mo) => !isDailyMonth(mo)).flatMap((mo) => [
-      ...buckets.map((b) => ({ bucket_id: b.id, month_index: mo, quantity_kg_wr: reqValue(b.id, mo) })),
-      { bucket_id: null, month_index: mo, quantity_kg_wr: reqValue(null, mo) },
-    ]);
+    // behind at its old value. Months stated by day keep their plan too.
+    const entries = months.flatMap((mo) =>
+      reqRows.map((r) => ({ bucket_id: r.id, month_index: mo, quantity_kg_wr: planValue(r.id, mo) }))
+    );
     startSaveReq(async () => {
       const res = await saveHarvestRequest(planId, entries);
       if (res.error) toast.error(res.error);
@@ -361,10 +349,10 @@ export function HarvestClient({
               <Factory className="h-4 w-4 text-muted-foreground" /> Harvest Plan — Request Plan
             </h2>
             <p className="text-xs text-muted-foreground">
-              Whole round the <b>processing plant</b> is requesting each month, by size bucket (kg WR). Same rows and
+              Whole round the <b>processing plant</b> plans to request each month, by size bucket (kg WR). Same rows and
               months as the capacity grid above, so the two compare line for line. Maintained by the plant on its own
               permission, and not used by the calc engine. A <span className="rounded bg-primary/10 px-1">shaded</span> month
-              is the sum of its <b>daily request</b> below.
+              has a <b>daily request</b> below: its daily sum is shown under the plan and is what the totals count.
             </p>
           </div>
           {canEditRequest && (
@@ -402,7 +390,7 @@ export function HarvestClient({
                     )}
                     title={
                       row.id === null
-                        ? 'Requested with no size — a daily request made By date, or a month entered before the plan carried sizes.'
+                        ? 'A month total with no size stated — planned here, or requested by day with By date.'
                         : undefined
                     }
                   >
@@ -416,9 +404,9 @@ export function HarvestClient({
                         yearStart(mo) && 'border-l border-border/60',
                         isDailyMonth(mo) && 'bg-primary/5'
                       )}
-                      title={isDailyMonth(mo) ? 'Sum of the daily request for this month — edit it in Daily request below.' : undefined}
+                      title={isDailyMonth(mo) ? 'Plan for the month, with the sum of its daily request underneath. The totals count the daily sum.' : undefined}
                     >
-                      {canEditRequest && !isDailyMonth(mo) ? (
+                      {canEditRequest ? (
                         <input
                           type="number"
                           min={0}
@@ -430,12 +418,18 @@ export function HarvestClient({
                           {...reqSel.inputProps(ri, ci)}
                           placeholder="0"
                           aria-label={`Requested ${row.name} for ${monthLabel(planStartDate, mo)}`}
-                          className={cn(inputCellCls, reqSel.isSelected(ri, ci) && pasteCellCls.selected)}
+                          className={cn(inputCellCls, 'w-[5.5rem]', reqSel.isSelected(ri, ci) && pasteCellCls.selected)}
                         />
                       ) : (
-                        <span className={cn('px-1.5', reqValue(row.id, mo) === 0 && 'text-muted-foreground/40')}>
-                          {reqValue(row.id, mo).toLocaleString()}
+                        <span className={cn('px-1.5', planValue(row.id, mo) === 0 && 'text-muted-foreground/40')}>
+                          {planValue(row.id, mo).toLocaleString()}
                         </span>
+                      )}
+                      {isDailyMonth(mo) && (planValue(row.id, mo) > 0 || dailyValue(row.id, mo) > 0) && (
+                        <div className="px-1.5 pt-0.5 text-[11px] font-medium">
+                          <span className="font-normal text-muted-foreground">daily</span>{' '}
+                          {dailyValue(row.id, mo).toLocaleString()}
+                        </div>
                       )}
                     </td>
                   ))}
@@ -449,10 +443,20 @@ export function HarvestClient({
                 {visibleMonths.map((mo) => (
                   <td key={mo} className={cn('px-2 py-1.5 text-right tabular-nums', yearStart(mo) && 'border-l border-border/60')}>
                     {reqMonthTotal(mo).toLocaleString()}
+                    {isDailyMonth(mo) && (
+                      <div className="text-[11px] font-normal text-muted-foreground">
+                        plan {planMonthTotal(mo).toLocaleString()}
+                      </div>
+                    )}
                   </td>
                 ))}
                 <td className="border-l px-3 py-1.5 text-right tabular-nums">
                   {visibleMonths.reduce((sum, mo) => sum + reqMonthTotal(mo), 0).toLocaleString()}
+                  {visibleMonths.some(isDailyMonth) && (
+                    <div className="text-[11px] font-normal text-muted-foreground">
+                      plan {visibleMonths.reduce((sum, mo) => sum + planMonthTotal(mo), 0).toLocaleString()}
+                    </div>
+                  )}
                 </td>
               </tr>
             </tbody>
@@ -473,6 +477,7 @@ export function HarvestClient({
           buckets={buckets}
           daily={requestDaily}
           settings={requestSettings}
+          planMonthTotal={planMonthTotal}
           canEdit={canEditRequest}
           stickyCol={stickyCol}
         />

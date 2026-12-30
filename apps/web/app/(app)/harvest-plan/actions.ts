@@ -7,7 +7,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { notifyPlanChanges, type NotifyTrigger } from '@/lib/notify-changes';
 import { runInBackground } from '@/lib/background';
 import type { WideRow, WideImportResult } from '@/components/wide-grid-import';
-import { monthIndexOfDate, type HarvestRequestMode } from '@oceanpick/shared';
+import { type HarvestRequestMode } from '@oceanpick/shared';
 
 export type SaveResult = { error: string | null };
 
@@ -183,10 +183,9 @@ export async function saveHarvestCells(
  * deleted rather than left behind at its old value — the same contract the
  * single-row version had, now two-dimensional.
  *
- * A null `bucket_id` is a request with no size stated, which is what the rows
- * entered before the breakdown existed are. They can be cleared but not typed
- * afresh, so the only null entries this accepts are ones that zero an existing
- * row: the plant states a size from now on.
+ * A null `bucket_id` is a month's planned total with no size stated, entered
+ * like any other. A month that also has daily figures keeps its plan here: the
+ * days are what counts, but the plan stays for comparison.
  */
 export async function saveHarvestRequest(
   planId: string,
@@ -207,26 +206,9 @@ export async function saveHarvestRequest(
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { error: 'Your session expired. Sign in again.' };
 
-  // A month with daily figures reads as their sum, so its monthly figure is not
-  // the plant's to edit any more — those entries are left out, never written.
-  const { data: dailyRows } = await supabase
-    .from('harvest_request_daily').select('harvest_date').eq('plan_id', planId).gt('quantity_kg_wr', 0);
-  const { data: planRow } = await supabase
-    .from('plans').select('plan_start_date, horizon_months').eq('id', planId).maybeSingle();
-  const dailyMonths = new Set<number>();
-  if (planRow) {
-    for (const d of (dailyRows ?? []) as { harvest_date: string }[]) {
-      const mo = monthIndexOfDate(planRow.plan_start_date, d.harvest_date, planRow.horizon_months);
-      if (mo !== null) dailyMonths.add(mo);
-    }
-  }
-
   // Whole kg WR, matching how harvest capacity is kept.
-  const rounded = entries
-    .filter((e) => !dailyMonths.has(e.month_index))
-    .map((e) => ({ ...e, quantity_kg_wr: Math.round(e.quantity_kg_wr) }));
-  // A sizeless row is legacy data: it may be cleared, never created.
-  const upserts = rounded.filter((e) => e.quantity_kg_wr > 0 && e.bucket_id);
+  const rounded = entries.map((e) => ({ ...e, quantity_kg_wr: Math.round(e.quantity_kg_wr) }));
+  const upserts = rounded.filter((e) => e.quantity_kg_wr > 0);
   const clears = rounded.filter((e) => e.quantity_kg_wr === 0);
 
   const { data: existingRows } = await supabase
