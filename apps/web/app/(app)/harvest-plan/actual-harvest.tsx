@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { ClipboardCheck, FileUp, Plus, Save, Trash2 } from 'lucide-react';
 import { toast } from '@/components/ui/toast';
 import { monthLabel, type HarvestActualBucket, type HarvestActualCell } from '@oceanpick/shared';
+import { compareSizes, normaliseSize } from '@/lib/harvest-sheet';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { ScrollX } from '@/components/ui/scroll-x';
@@ -83,12 +84,18 @@ export function ActualHarvestTable({
   const [saving, startSave] = useTransition();
   // null = closed; 'new' = adding; a bucket = editing that one.
   const [bucketModal, setBucketModal] = useState<HarvestActualBucket | 'new' | null>(null);
-  // Same default the Buckets page offers: after the last bucket, in steps of 10.
+  // The table sorts by size; this only keeps the stored order unique for other readers of the list.
   const nextOrder = (Math.max(0, ...buckets.map((b) => b.sort_order)) || 0) + 10;
   const dirty = useMemo(() => !sameCells(initial, vals), [initial, vals]);
 
+  // Smallest size first, read from the name, so a size added by hand or by an
+  // import falls into place without anyone numbering it.
+  const sorted = useMemo(
+    () => [...buckets].sort((a, b) => compareSizes(normaliseSize(a.name), normaliseSize(b.name))),
+    [buckets]
+  );
   const rows: Row[] = [
-    ...buckets.map((b) => ({ id: b.id as string | null, name: b.is_archived ? `${b.name} (removed)` : b.name, bucket: b })),
+    ...sorted.map((b) => ({ id: b.id as string | null, name: b.is_archived ? `${b.name} (removed)` : b.name, bucket: b })),
     { id: null, name: 'No size stated' },
   ];
 
@@ -193,7 +200,7 @@ export function ActualHarvestTable({
                 Bucket
               </th>
               {visibleMonths.map((mo) => (
-                <th key={mo} className={cn('sticky top-0 z-20 min-w-[4.5rem] border-b border-border bg-muted px-2 py-2 text-right font-medium', yearStart(mo) && 'border-l border-border')}>
+                <th key={mo} className={cn('sticky top-0 z-20 min-w-[6rem] border-b border-border bg-muted px-2 py-2 text-right font-medium', yearStart(mo) && 'border-l border-border')}>
                   {monthLabel(planStartDate, mo)}
                 </th>
               ))}
@@ -341,14 +348,13 @@ function ActualBucketModal({
   onSaved: (message: string) => void;
 }) {
   const [name, setName] = useState(bucket?.name ?? '');
-  const [order, setOrder] = useState(String(bucket?.sort_order ?? defaultOrder));
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
     start(async () => {
-      const res = await saveActualBucket({ id: bucket?.id ?? null, orgId, name, sortOrder: Number(order) });
+      const res = await saveActualBucket({ id: bucket?.id ?? null, orgId, name, sortOrder: bucket?.sort_order ?? defaultOrder });
       if (res.error) setError(res.error);
       else onSaved(bucket ? 'Bucket updated' : 'Bucket added');
     });
@@ -372,10 +378,7 @@ function ActualBucketModal({
           <span className="text-xs font-medium text-muted-foreground">Name</span>
           <input value={name} onChange={(e) => setName(e.target.value)} className={modalInputCls} placeholder="e.g. 800g up" autoFocus />
         </label>
-        <label className="mt-3 block">
-          <span className="text-xs font-medium text-muted-foreground">Order (lower shows first)</span>
-          <input value={order} onChange={(e) => setOrder(e.target.value)} type="number" step="1" className={modalInputCls} />
-        </label>
+        <p className="mt-1 text-xs text-muted-foreground">Rows sort by size automatically, smallest first.</p>
 
         {error && <p role="alert" className="mt-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
 
@@ -403,5 +406,5 @@ function ActualBucketModal({
   );
 }
 
-const inputCellCls = 'w-[4rem] rounded-md border px-1.5 py-0.5 text-right text-xs tabular-nums outline-none focus:ring-2 focus:ring-primary';
+const inputCellCls = 'w-[5.5rem] rounded-md border px-1.5 py-0.5 text-right text-xs tabular-nums outline-none focus:ring-2 focus:ring-primary';
 const modalInputCls = 'mt-1 w-full rounded-md border px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-primary';
